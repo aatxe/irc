@@ -393,19 +393,15 @@ impl Connection {
         let initial = {
             #[cfg(feature = "encoding")]
             {
-                use encoding::{label::encoding_from_whatwg_label, EncoderTrap};
-
-                let encoding = encoding_from_whatwg_label(config.encoding()).ok_or_else(|| {
-                    error::Error::UnknownCodec {
+                let encoding =
+                    encoding_rs::Encoding::for_label_no_replacement(config.encoding().as_bytes())
+                        .ok_or_else(|| error::Error::UnknownCodec {
                         codec: config.encoding().to_owned(),
-                    }
-                })?;
-                encoding
-                    .encode(init_str, EncoderTrap::Replace)
-                    .map_err(|data| error::Error::CodecFailed {
-                        codec: encoding.name(),
-                        data: data.into_owned(),
-                    })?
+                    })?;
+                // This only builds the mock server's input, so unmappable characters are left as
+                // encoding_rs's default HTML character references rather than `?`.
+                let (data, _, _) = encoding.encode(init_str);
+                data
             }
 
             #[cfg(not(feature = "encoding"))]

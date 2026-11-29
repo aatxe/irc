@@ -44,10 +44,10 @@ tls-rust = [
     "tokio-rustls",
     "webpki-roots",
 ]
-encoding = ["dep:encoding", "irc-proto/encoding"]
+encoding = ["dep:encoding_rs", "irc-proto/encoding"]
 
 [dependencies]
-encoding = { version = "0.2.33", optional = true }
+encoding_rs = { version = "0.8.35", optional = true }
 futures-util = { version = "0.3.30", default-features = false, features = [
     "alloc",
     "sink",

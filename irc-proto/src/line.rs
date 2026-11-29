@@ -4,9 +4,7 @@ use std::io;
 
 use bytes::BytesMut;
 #[cfg(feature = "encoding")]
-use encoding::label::encoding_from_whatwg_label;
-#[cfg(feature = "encoding")]
-use encoding::{DecoderTrap, EncoderTrap, EncodingRef};
+use encoding_rs::{EncoderResult, Encoding};
 use tokio_util::codec::{Decoder, Encoder};
 
 use crate::error;
@@ -14,7 +12,7 @@ use crate::error;
 /// A line-based codec parameterized by an encoding.
 pub struct LineCodec {
     #[cfg(feature = "encoding")]
-    encoding: EncodingRef,
+    encoding: &'static Encoding,
     next_index: usize,
 }
 
@@ -23,7 +21,7 @@ impl LineCodec {
     pub fn new(label: &str) -> error::Result<LineCodec> {
         Ok(LineCodec {
             #[cfg(feature = "encoding")]
-            encoding: match encoding_from_whatwg_label(label) {
+            encoding: match Encoding::for_label_no_replacement(label.as_bytes()) {
                 Some(x) => x,
                 None => {
                     return Err(error::ProtocolError::Io(io::Error::new(
@@ -51,15 +49,10 @@ impl Decoder for LineCodec {
 
             #[cfg(feature = "encoding")]
             {
-                // Decode the line using the codec's encoding.
-                match self.encoding.decode(line.as_ref(), DecoderTrap::Replace) {
-                    Ok(data) => Ok(Some(data)),
-                    Err(data) => Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        &format!("Failed to decode {} as {}.", data, self.encoding.name())[..],
-                    )
-                    .into()),
-                }
+                // Decode the line using the codec's encoding, replacing malformed sequences
+                // with U+FFFD.
+                let (data, _had_errors) = self.encoding.decode_without_bom_handling(&line);
+                Ok(Some(data.into_owned()))
             }
 
             #[cfg(not(feature = "encoding"))]
@@ -88,19 +81,8 @@ impl Encoder<String> for LineCodec {
     fn encode(&mut self, msg: String, dst: &mut BytesMut) -> error::Result<()> {
         #[cfg(feature = "encoding")]
         {
-            // Encode the message using the codec's encoding.
-            let data: error::Result<Vec<u8>> = self
-                .encoding
-                .encode(&msg, EncoderTrap::Replace)
-                .map_err(|data| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        &format!("Failed to encode {} as {}.", data, self.encoding.name())[..],
-                    )
-                    .into()
-                });
-            // Write the encoded message to the output buffer.
-            dst.extend(&data?);
+            // Encode the message using the codec's encoding and write it to the output buffer.
+            dst.extend(encode_with_replacement(self.encoding, &msg)?);
         }
 
         #[cfg(not(feature = "encoding"))]
@@ -109,5 +91,71 @@ impl Encoder<String> for LineCodec {
         }
 
         Ok(())
+    }
+}
+
+/// Encodes `src` with `encoding`, replacing characters that the encoding cannot represent
+/// with `?`.
+///
+/// `Encoding::encode` would replace them with HTML numeric character references (`&#...;`)
+/// instead, which makes no sense on IRC.
+#[cfg(feature = "encoding")]
+fn encode_with_replacement(encoding: &'static Encoding, mut src: &str) -> error::Result<Vec<u8>> {
+    let mut encoder = encoding.new_encoder();
+    let mut dst = Vec::new();
+    loop {
+        let needed = encoder
+            .max_buffer_length_from_utf8_without_replacement(src.len())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("Message too long to encode as {}.", encoding.name()),
+                )
+            })?;
+        dst.reserve(needed);
+        let (result, read) =
+            encoder.encode_from_utf8_to_vec_without_replacement(src, &mut dst, true);
+        src = &src[read..];
+        match result {
+            EncoderResult::InputEmpty => return Ok(dst),
+            EncoderResult::OutputFull => {}
+            // On `Unmappable` the encoder has returned to its ASCII state (this matters for
+            // ISO-2022-JP), so a plain `?` byte is valid output.
+            EncoderResult::Unmappable(_) => dst.push(b'?'),
+        }
+    }
+}
+
+#[cfg(all(test, feature = "encoding"))]
+mod test {
+    use super::LineCodec;
+    use bytes::BytesMut;
+    use tokio_util::codec::Encoder;
+
+    fn encode(label: &str, msg: &str) -> Vec<u8> {
+        let mut dst = BytesMut::new();
+        LineCodec::new(label)
+            .unwrap()
+            .encode(msg.to_owned(), &mut dst)
+            .unwrap();
+        dst.to_vec()
+    }
+
+    #[test]
+    fn unknown_label_is_rejected() {
+        assert!(LineCodec::new("not-an-encoding").is_err());
+        // Labels that map to the WHATWG "replacement" encoding would make every line decode
+        // to a single U+FFFD, so they are rejected too.
+        assert!(LineCodec::new("iso-2022-kr").is_err());
+    }
+
+    #[test]
+    fn encode_unmappable_as_question_mark() {
+        assert_eq!(encode("latin1", "a\u{3042}b\r\n"), b"a?b\r\n");
+        // ISO-2022-JP is stateful: the `?` must be written in the ASCII state.
+        assert_eq!(
+            encode("iso-2022-jp", "\u{3042}\u{e9}\r\n"),
+            b"\x1b$B$\"\x1b(B?\r\n"
+        );
     }
 }
