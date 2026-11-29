@@ -47,8 +47,6 @@
 //! # }
 //! ```
 
-#[cfg(feature = "ctcp")]
-use chrono::prelude::*;
 use futures_util::{
     future::{FusedFuture, Future},
     ready,
@@ -58,6 +56,8 @@ use futures_util::{
     sink::Sink as _,
     stream::{SplitSink, SplitStream, StreamExt as _},
 };
+#[cfg(feature = "ctcp")]
+use jiff::{fmt::rfc2822, Timestamp, ZonedDateTime};
 use parking_lot::RwLock;
 use std::{
     collections::HashMap,
@@ -409,8 +409,8 @@ macro_rules! pub_sender_base {
         where
             S: fmt::Display,
         {
-            let time = Local::now();
-            self.send_ctcp(target, &format!("PING {}", time.timestamp())[..])
+            let time = Timestamp::now();
+            self.send_ctcp(target, &format!("PING {}", time.as_second())[..])
         }
 
         /// Sends a time request to the specified target.
@@ -788,7 +788,8 @@ impl ClientState {
         } else if tokens[0].eq_ignore_ascii_case("PING") && tokens.len() > 1 {
             self.send_ctcp_internal(resp, &format!("PING {}", tokens[1]))
         } else if tokens[0].eq_ignore_ascii_case("TIME") {
-            self.send_ctcp_internal(resp, &format!("TIME :{}", Local::now().to_rfc2822()))
+            let time = rfc2822::to_string(&ZonedDateTime::now()).map_err(std::io::Error::other)?;
+            self.send_ctcp_internal(resp, &format!("TIME :{}", time))
         } else if tokens[0].eq_ignore_ascii_case("USERINFO") {
             self.send_ctcp_internal(resp, &format!("USERINFO :{}", self.config().user_info()))
         } else {
