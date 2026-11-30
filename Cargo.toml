@@ -30,7 +30,7 @@ channel-lists = []
 
 json_config = ["serde", "serde_json"]
 toml_config = ["serde", "toml"]
-yaml_config = ["serde", "serde_yaml"]
+yaml_config = ["serde", "serde_norway"]
 # Temporary transitionary features
 json = ["json_config"]
 yaml = ["yaml_config"]
@@ -68,7 +68,7 @@ tokio-util = { version = "0.7.7", features = ["codec"] }
 # Feature - Config
 serde = { version = "1.0.160", features = ["derive"], optional = true }
 serde_json = { version = "1.0.95", optional = true }
-serde_yaml = { version = "0.9.21", optional = true }
+serde_norway = { version = "0.9", optional = true }
 toml = { version = "0.7.3", optional = true }
 
 # Feature - Proxy
