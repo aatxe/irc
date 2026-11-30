@@ -30,7 +30,7 @@ channel-lists = []
 
 json_config = ["serde", "serde_json"]
 toml_config = ["serde", "toml"]
-yaml_config = ["serde", "serde_yaml"]
+yaml_config = ["serde", "serde_norway"]
 # Temporary transitionary features
 json = ["json_config"]
 yaml = ["yaml_config"]
@@ -40,7 +40,7 @@ proxy = ["tokio-socks"]
 tls-native = ["native-tls", "tokio-native-tls"]
 tls-rust = [
     "rustls-native-certs",
-    "rustls-pemfile",
+    "rustls-pki-types",
     "tokio-rustls",
     "webpki-roots",
 ]
@@ -68,7 +68,7 @@ tokio-util = { version = "0.7.7", features = ["codec"] }
 # Feature - Config
 serde = { version = "1.0.160", features = ["derive"], optional = true }
 serde_json = { version = "1.0.95", optional = true }
-serde_yaml = { version = "0.9.21", optional = true }
+serde_norway = { version = "0.9", optional = true }
 toml = { version = "0.7.3", optional = true }
 
 # Feature - Proxy
@@ -78,7 +78,7 @@ tokio-socks = { version = "0.5.1", optional = true }
 native-tls = { version = "0.2.11", optional = true }
 tokio-native-tls = { version = "0.3.1", optional = true }
 rustls-native-certs = { version = "0.8", optional = true }
-rustls-pemfile = { version = "2", optional = true }
+rustls-pki-types = { version = "1.9", optional = true }
 tokio-rustls = { version = "0.26.0", optional = true }
 webpki-roots = { version = "0.26.0", optional = true }
 

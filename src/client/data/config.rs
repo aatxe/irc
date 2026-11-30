@@ -11,7 +11,7 @@ use std::{
 #[cfg(feature = "json_config")]
 use serde_json;
 #[cfg(feature = "yaml_config")]
-use serde_yaml;
+use serde_norway;
 #[cfg(feature = "toml_config")]
 use toml;
 
@@ -303,7 +303,7 @@ impl Config {
 
     #[cfg(feature = "yaml_config")]
     fn load_yaml<P: AsRef<Path>>(path: P, data: &str) -> Result<Config> {
-        serde_yaml::from_str(data).map_err(|e| InvalidConfig {
+        serde_norway::from_str(data).map_err(|e| InvalidConfig {
             path: path.as_ref().to_string_lossy().into_owned(),
             cause: ConfigError::InvalidYaml(e),
         })
@@ -381,7 +381,7 @@ impl Config {
 
     #[cfg(feature = "yaml_config")]
     fn save_yaml<P: AsRef<Path>>(&self, path: &P) -> Result<String> {
-        serde_yaml::to_string(self).map_err(|e| InvalidConfig {
+        serde_norway::to_string(self).map_err(|e| InvalidConfig {
             path: path.as_ref().to_string_lossy().into_owned(),
             cause: ConfigError::InvalidYaml(e),
         })
