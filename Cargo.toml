@@ -47,16 +47,13 @@ tls-rust = [
 encoding = ["dep:encoding", "irc-proto/encoding"]
 
 [dependencies]
-chrono = { version = "0.4.24", default-features = false, features = [
-    "clock",
-    "std",
-] }
 encoding = { version = "0.2.33", optional = true }
 futures-util = { version = "0.3.30", default-features = false, features = [
     "alloc",
     "sink",
 ] }
 irc-proto = { version = "1.0.0", path = "irc-proto" }
+jiff = "1.0.3"
 log = "0.4.21"
 parking_lot = "0.12.1"
 thiserror = "1.0.58"
