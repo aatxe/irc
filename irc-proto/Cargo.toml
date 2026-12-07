@@ -3,7 +3,7 @@ name = "irc-proto"
 version = "1.1.0"
 authors = ["Ariel Weiss <aweiss@hey.com>"]
 edition = "2018"
-rust-version = "1.60"
+rust-version = "1.88"
 description = "The IRC protocol distilled."
 documentation = "https://docs.rs/irc-proto/"
 repository = "https://github.com/aatxe/irc"
@@ -17,9 +17,10 @@ travis-ci = { repository = "aatxe/irc" }
 [features]
 default = ["tokio"]
 tokio = ["bytes", "dep:tokio", "tokio-util"]
+encoding = ["dep:encoding_rs"]
 
 [dependencies]
-encoding = { version = "0.2.33", optional = true }
+encoding_rs = { version = "0.8.35", optional = true }
 thiserror = "1.0.40"
 
 bytes = { version = "1.4.0", optional = true }

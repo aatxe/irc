@@ -141,7 +141,7 @@ pub enum ConfigError {
     /// Failed to parse as YAML.
     #[cfg(feature = "yaml_config")]
     #[error("invalid yaml")]
-    InvalidYaml(#[source] serde_yaml::Error),
+    InvalidYaml(#[source] serde_norway::Error),
 
     /// Failed to parse the given format because it was disabled at compile-time.
     #[error("config format disabled: {}", format)]

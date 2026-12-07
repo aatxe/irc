@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 
-use chrono::prelude::*;
 use futures_util::{future::Future, ready, sink::Sink, stream::Stream};
+use jiff::Timestamp;
 use pin_project::pin_project;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::{
@@ -92,7 +92,7 @@ impl Pinger {
         log::trace!("Sending PING");
 
         // Creates new ping data using the local timestamp.
-        let data = format!("{}", Local::now().timestamp());
+        let data = format!("{}", Timestamp::now().as_second());
 
         let mut this = self.project();
 
@@ -233,12 +233,12 @@ pub struct LogView {
 
 impl LogView {
     /// Gets a read guard for all the messages sent on the transport.
-    pub fn sent(&self) -> error::Result<RwLockReadGuard<Vec<Message>>> {
+    pub fn sent(&self) -> error::Result<RwLockReadGuard<'_, Vec<Message>>> {
         self.sent.read().map_err(|_| error::Error::PoisonedLog)
     }
 
     /// Gets a read guard for all the messages received on the transport.
-    pub fn received(&self) -> error::Result<RwLockReadGuard<Vec<Message>>> {
+    pub fn received(&self) -> error::Result<RwLockReadGuard<'_, Vec<Message>>> {
         self.received.read().map_err(|_| error::Error::PoisonedLog)
     }
 }

@@ -29,11 +29,13 @@ use tokio_native_tls::{self, TlsStream};
 use std::{
     convert::TryFrom,
     fs::File,
-    io::{BufReader, Error, ErrorKind},
+    io::{Error, ErrorKind},
     sync::Arc,
 };
 #[cfg(feature = "tls-rust")]
 use tokio_rustls::client::TlsStream;
+#[cfg(feature = "tls-rust")]
+use tokio_rustls::rustls::pki_types::pem::PemObject;
 #[cfg(feature = "tls-rust")]
 use tokio_rustls::{
     rustls::client::danger::{ServerCertVerified, ServerCertVerifier},
@@ -288,19 +290,13 @@ impl Connection {
 
         let client_auth = if let Some(client_cert_path) = config.client_cert_path() {
             if let Ok(file) = File::open(client_cert_path) {
-                let client_cert_data =
-                    rustls_pemfile::certs(&mut BufReader::new(file)).collect::<Result<_, _>>()?;
+                let client_cert_data = Certificate::pem_reader_iter(file)
+                    .collect::<Result<_, _>>()
+                    .map_err(|err| Error::new(ErrorKind::InvalidData, err))?;
 
                 let client_cert_pass = config.client_cert_pass();
-                let client_cert_pass = rustls_pemfile::private_key(
-                    &mut client_cert_pass.as_bytes(),
-                )?
-                .ok_or_else(|| error::Error::InvalidConfig {
-                    path: config.path(),
-                    cause: error::ConfigError::UnknownConfigFormat {
-                        format: "Failed to parse private key".to_string(),
-                    },
-                })?;
+                let client_cert_pass = PrivateKey::from_pem_slice(client_cert_pass.as_bytes())
+                    .map_err(|err| Error::new(ErrorKind::InvalidData, err))?;
 
                 log::info!(
                     "Using {} for client certificate authentication.",
@@ -353,8 +349,9 @@ impl Connection {
 
             if let Some(cert_path) = config.cert_path() {
                 if let Ok(file) = File::open(cert_path) {
-                    let certificates = rustls_pemfile::certs(&mut BufReader::new(file))
-                        .collect::<Result<Vec<_>, _>>()?;
+                    let certificates = Certificate::pem_reader_iter(file)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|err| Error::new(ErrorKind::InvalidData, err))?;
                     let (added, ignored) = root_store.add_parsable_certificates(certificates);
 
                     if ignored > 0 {
@@ -396,19 +393,15 @@ impl Connection {
         let initial = {
             #[cfg(feature = "encoding")]
             {
-                use encoding::{label::encoding_from_whatwg_label, EncoderTrap};
-
-                let encoding = encoding_from_whatwg_label(config.encoding()).ok_or_else(|| {
-                    error::Error::UnknownCodec {
+                let encoding =
+                    encoding_rs::Encoding::for_label_no_replacement(config.encoding().as_bytes())
+                        .ok_or_else(|| error::Error::UnknownCodec {
                         codec: config.encoding().to_owned(),
-                    }
-                })?;
-                encoding
-                    .encode(init_str, EncoderTrap::Replace)
-                    .map_err(|data| error::Error::CodecFailed {
-                        codec: encoding.name(),
-                        data: data.into_owned(),
-                    })?
+                    })?;
+                // This only builds the mock server's input, so unmappable characters are left as
+                // encoding_rs's default HTML character references rather than `?`.
+                let (data, _, _) = encoding.encode(init_str);
+                data
             }
 
             #[cfg(not(feature = "encoding"))]
