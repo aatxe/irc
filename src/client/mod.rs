@@ -1842,7 +1842,10 @@ mod test {
         let mut client = Client::from_config(test_config()).await?;
         client.send_samode("#test", "+o", "test")?;
         client.stream()?.collect().await?;
-        assert_eq!(&get_client_value(client).await[..], "SAMODE #test +o test\r\n");
+        assert_eq!(
+            &get_client_value(client).await[..],
+            "SAMODE #test +o test\r\n"
+        );
         Ok(())
     }
 
