@@ -597,7 +597,7 @@ impl Command {
             if args.is_empty() {
                 Command::LINKS(None, None)
             } else if args.len() == 1 {
-                Command::LINKS(Some(args[0].to_owned()), None)
+                Command::LINKS(None, Some(args[0].to_owned()))
             } else if args.len() == 2 {
                 Command::LINKS(Some(args[0].to_owned()), Some(args[1].to_owned()))
             } else {
@@ -679,7 +679,7 @@ impl Command {
             if args.len() == 1 {
                 Command::WHOWAS(args[0].to_owned(), None, None)
             } else if args.len() == 2 {
-                Command::WHOWAS(args[0].to_owned(), None, Some(args[1].to_owned()))
+                Command::WHOWAS(args[0].to_owned(), Some(args[1].to_owned()), None)
             } else if args.len() == 3 {
                 Command::WHOWAS(
                     args[0].to_owned(),
@@ -772,7 +772,7 @@ impl Command {
         } else if cmd.eq_ignore_ascii_case("USERHOST") {
             Command::USERHOST(args.into_iter().map(|s| s.to_owned()).collect())
         } else if cmd.eq_ignore_ascii_case("ISON") {
-            Command::USERHOST(args.into_iter().map(|s| s.to_owned()).collect())
+            Command::ISON(args.into_iter().map(|s| s.to_owned()).collect())
         } else if cmd.eq_ignore_ascii_case("SAJOIN") {
             if args.len() != 2 {
                 raw(cmd, args)
@@ -810,10 +810,10 @@ impl Command {
                 Command::SAQUIT(args[0].to_owned(), args[1].to_owned())
             }
         } else if cmd.eq_ignore_ascii_case("NICKSERV") {
-            if args.len() != 1 {
+            if args.is_empty() {
                 raw(cmd, args)
             } else {
-                Command::NICKSERV(args[1..].iter().map(|s| s.to_string()).collect())
+                Command::NICKSERV(args.into_iter().map(|s| s.to_owned()).collect())
             }
         } else if cmd.eq_ignore_ascii_case("CHANSERV") {
             if args.len() != 1 {
@@ -914,7 +914,7 @@ impl Command {
                     Ok(c) => Command::METADATA(
                         args[0].to_owned(),
                         Some(c),
-                        Some(args.into_iter().skip(1).map(|s| s.to_owned()).collect()),
+                        Some(args.into_iter().skip(2).map(|s| s.to_owned()).collect()),
                     ),
                     Err(_) => {
                         if args.len() == 3 {
@@ -1126,6 +1126,7 @@ impl FromStr for BatchSubCommand {
 #[cfg(test)]
 mod test {
     use super::Command;
+    use super::MetadataSubCommand;
     use super::Response;
     use crate::Message;
 
@@ -1145,6 +1146,49 @@ mod test {
         let line = Message::from(cmd.clone()).to_string();
         let returned_cmd = line.parse::<Message>().unwrap().command;
         assert_eq!(cmd, returned_cmd);
+    }
+
+    #[test]
+    fn parsed_arguments_round_trip() {
+        let list = |args: &[&str]| args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let cases = [
+            ("ISON nick1 nick2", Command::ISON(list(&["nick1", "nick2"]))),
+            (
+                "USERHOST nick1 nick2",
+                Command::USERHOST(list(&["nick1", "nick2"])),
+            ),
+            ("LINKS *.edu", Command::LINKS(None, Some("*.edu".into()))),
+            (
+                "LINKS *.edu *.bu.edu",
+                Command::LINKS(Some("*.edu".into()), Some("*.bu.edu".into())),
+            ),
+            (
+                "WHOWAS nick 9",
+                Command::WHOWAS("nick".into(), Some("9".into()), None),
+            ),
+            (
+                "WHOWAS nick 9 *.edu",
+                Command::WHOWAS("nick".into(), Some("9".into()), Some("*.edu".into())),
+            ),
+            ("NICKSERV HELP", Command::NICKSERV(list(&["HELP"]))),
+            (
+                "NICKSERV IDENTIFY password",
+                Command::NICKSERV(list(&["IDENTIFY", "password"])),
+            ),
+            (
+                "METADATA #chan SET url :an example",
+                Command::METADATA(
+                    "#chan".into(),
+                    Some(MetadataSubCommand::SET),
+                    Some(list(&["url", "an example"])),
+                ),
+            ),
+        ];
+        for (line, expected) in cases {
+            let cmd = line.parse::<Message>().unwrap().command;
+            assert_eq!(cmd, expected);
+            assert_eq!(String::from(&cmd), line);
+        }
     }
 
     #[test]
