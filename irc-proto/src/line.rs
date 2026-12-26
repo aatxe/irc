@@ -1,5 +1,6 @@
 //! Implementation of line-delimiting codec for Tokio.
 
+#[cfg(feature = "encoding")]
 use std::io;
 
 use bytes::BytesMut;
@@ -57,14 +58,8 @@ impl Decoder for LineCodec {
 
             #[cfg(not(feature = "encoding"))]
             {
-                match String::from_utf8(line.to_vec()) {
-                    Ok(data) => Ok(Some(data)),
-                    Err(data) => Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        &format!("Failed to decode {} as UTF-8.", data)[..],
-                    )
-                    .into()),
-                }
+                // Decode the line as UTF-8, replacing malformed sequences with U+FFFD.
+                Ok(Some(String::from_utf8_lossy(&line).into_owned()))
             }
         } else {
             // Set the search start index to the current length since we know that none of the
@@ -126,12 +121,31 @@ fn encode_with_replacement(encoding: &'static Encoding, mut src: &str) -> error:
     }
 }
 
-#[cfg(all(test, feature = "encoding"))]
+#[cfg(test)]
 mod test {
     use super::LineCodec;
     use bytes::BytesMut;
+    use tokio_util::codec::Decoder;
+    #[cfg(feature = "encoding")]
     use tokio_util::codec::Encoder;
 
+    #[test]
+    fn decode_malformed_utf8_as_replacement_character() {
+        let mut codec = LineCodec::new("utf-8").unwrap();
+        // The first line is encoded as ISO-8859-1, the second one as UTF-8.
+        let mut src = BytesMut::from(&b"PRIVMSG #c :caf\xe9\r\nPRIVMSG #c :caf\xc3\xa9\r\n"[..]);
+        assert_eq!(
+            codec.decode(&mut src).unwrap().as_deref(),
+            Some("PRIVMSG #c :caf\u{fffd}\r\n")
+        );
+        assert_eq!(
+            codec.decode(&mut src).unwrap().as_deref(),
+            Some("PRIVMSG #c :caf\u{e9}\r\n")
+        );
+        assert_eq!(codec.decode(&mut src).unwrap(), None);
+    }
+
+    #[cfg(feature = "encoding")]
     fn encode(label: &str, msg: &str) -> Vec<u8> {
         let mut dst = BytesMut::new();
         LineCodec::new(label)
@@ -141,6 +155,7 @@ mod test {
         dst.to_vec()
     }
 
+    #[cfg(feature = "encoding")]
     #[test]
     fn unknown_label_is_rejected() {
         assert!(LineCodec::new("not-an-encoding").is_err());
@@ -149,6 +164,7 @@ mod test {
         assert!(LineCodec::new("iso-2022-kr").is_err());
     }
 
+    #[cfg(feature = "encoding")]
     #[test]
     fn encode_unmappable_as_question_mark() {
         assert_eq!(encode("latin1", "a\u{3042}b\r\n"), b"a?b\r\n");
