@@ -111,22 +111,26 @@ impl Future for Pinger {
     type Output = Result<(), error::Error>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if let Some(ping_deadline) = self.as_mut().project().ping_deadline.as_pin_mut() {
-            match ping_deadline.poll(cx) {
-                Poll::Ready(()) => return Poll::Ready(Err(error::Error::PingTimeout)),
-                Poll::Pending => (),
-            }
-        }
-
-        if self
+        // Polled until it is pending, because only then the task is woken for the next tick.
+        let mut ticked = false;
+        while self
             .as_mut()
             .project()
             .ping_interval
             .poll_tick(cx)
             .is_ready()
-            && *self.as_mut().project().enabled
         {
+            ticked = true;
+        }
+
+        if ticked && *self.as_mut().project().enabled {
             self.as_mut().send_ping()?;
+        }
+
+        // Polled after sending a ping, so that the task is also woken for a new deadline.
+        if let Some(ping_deadline) = self.as_mut().project().ping_deadline.as_pin_mut() {
+            ready!(ping_deadline.poll(cx));
+            return Poll::Ready(Err(error::Error::PingTimeout));
         }
 
         Poll::Pending
@@ -329,5 +333,97 @@ where
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.project().inner.poll_flush(cx)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use std::{pin::Pin, time::Duration};
+
+    use futures_util::{sink::SinkExt, stream::StreamExt};
+    use tokio::{
+        net::{TcpListener, TcpStream},
+        sync::mpsc,
+        time,
+    };
+    use tokio_util::codec::Framed;
+
+    use super::Transport;
+    use crate::{
+        client::data::Config,
+        error::Error,
+        proto::{Command, IrcCodec, Response},
+    };
+
+    /// Connects a client that pings every second to a server that has sent its MOTD.
+    async fn connect() -> anyhow::Result<(
+        Pin<Box<Transport<TcpStream>>>,
+        mpsc::UnboundedReceiver<crate::proto::Message>,
+        Framed<TcpStream, IrcCodec>,
+    )> {
+        let config = Config {
+            ping_time: Some(1),
+            ping_timeout: Some(1),
+            ..Config::default()
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let client = TcpStream::connect(listener.local_addr()?).await?;
+        let (server, _) = listener.accept().await?;
+        let mut server = Framed::new(server, IrcCodec::new("utf-8")?);
+        server
+            .send(Command::Response(Response::RPL_ENDOFMOTD, vec!["test".into()]).into())
+            .await?;
+
+        let (tx, rx) = mpsc::unbounded_channel();
+        let client = Framed::new(client, IrcCodec::new("utf-8")?);
+        let transport = Box::pin(Transport::new(&config, client, tx));
+        Ok((transport, rx, server))
+    }
+
+    #[tokio::test]
+    async fn silent_server_times_out() -> anyhow::Result<()> {
+        let (mut transport, _outgoing, _server) = connect().await?;
+
+        // The client has its own task, so that the timeout below can't wake it.
+        let client = tokio::spawn(async move {
+            loop {
+                match transport.next().await {
+                    Some(Ok(_)) => (),
+                    end => return end,
+                }
+            }
+        });
+
+        let end = time::timeout(Duration::from_secs(10), client).await??;
+        assert!(matches!(end, Some(Err(Error::PingTimeout))), "{:?}", end);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn answered_pings_keep_the_connection() -> anyhow::Result<()> {
+        let (mut transport, mut outgoing, mut server) = connect().await?;
+
+        let client = tokio::spawn(async move {
+            let mut pongs = 0;
+            while pongs < 3 {
+                match transport.next().await {
+                    Some(Ok(message)) if matches!(message.command, Command::PONG(..)) => pongs += 1,
+                    Some(Ok(_)) => (),
+                    end => return Err(end),
+                }
+            }
+            Ok(())
+        });
+        tokio::spawn(async move {
+            while let Some(message) = outgoing.recv().await {
+                if let Command::PING(data, _) = message.command {
+                    let _ = server.send(Command::PONG(data, None).into()).await;
+                }
+            }
+        });
+
+        let end = time::timeout(Duration::from_secs(10), client).await??;
+        assert!(end.is_ok(), "{:?}", end);
+        Ok(())
     }
 }
